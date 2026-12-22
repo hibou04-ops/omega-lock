@@ -1,14 +1,14 @@
 # Release Checklist
 
-Use this checklist for every omega-lock release. The current source target is `0.3.14`.
+Use this checklist for every omega-lock release. The current source target is `0.3.15`.
 
 Version metadata is not publication proof. Check the version-specific
-[PyPI page](https://pypi.org/project/omega-lock/0.3.14/),
-[GitHub Release](https://github.com/hibou04-ops/omega-lock/releases/tag/v0.3.14)
-and publication workflow result independently. Install the exact source with:
+[PyPI page](https://pypi.org/project/omega-lock/0.3.15/),
+[GitHub Release](https://github.com/hibou04-ops/omega-lock/releases/tag/v0.3.15)
+and publication workflow result independently. Once the tag exists, the following command installs its source.
 
 ```bash
-python -m pip install "omega-lock @ git+https://github.com/hibou04-ops/omega-lock.git@v0.3.14"
+python -m pip install "omega-lock @ git+https://github.com/hibou04-ops/omega-lock.git@v0.3.15"
 ```
 
 ## Before Building
@@ -55,7 +55,15 @@ The golden audit runner manually replays the frozen historical provenance
 version. Do not rewrite those fixture bytes merely to bump a release version.
 Current pyproject, runtime and installed metadata are checked separately.
 
-## 0.3.14 Release Note
+## 0.3.15 Release Note
+
+### 0.3.15
+
+- Read the selected grid row's own test score and holdout difference with `omega_lock.selected_comparison.selected_comparison_v1`. If the row fell outside the test budget, the reader reports `UNMEASURED`. Conflicting observations produce `INCONSISTENT`. Neither produces a numeric difference.
+- Keep integer subtraction exact and round mixed integer/float differences only after subtraction. Search, target calls, gates and the stored `fitness_vs_test` field are unchanged.
+- Run `python examples/selected_comparison_demo.py` from the source root after installation. The [release guide](https://github.com/hibou04-ops/omega-lock/blob/v0.3.15/docs/releases/v0.3.15.md) explains the two budgets, return records and migration.
+
+## Historical 0.3.14 Release Note
 
 This documentation and packaging patch aligns the package description with the reviewed, domain-neutral source documentation. Public APIs, library behavior and frozen audit fixtures are unchanged; the demo display label uses neutral terminology. It adds no new performance or generalization evidence.
 
@@ -198,10 +206,10 @@ Adds the pure `omega_lock.holdout_defense` helpers: `compute_deflated_threshold(
 
 ## Expected Artifacts
 
-For 0.3.14, the expected files are:
+For 0.3.15, the expected files are:
 
-- `omega_lock-0.3.14-py3-none-any.whl`
-- `omega_lock-0.3.14.tar.gz`
+- `omega_lock-0.3.15-py3-none-any.whl`
+- `omega_lock-0.3.15.tar.gz`
 
 If an isolated PEP 517 build cannot download build dependencies in a restricted
 environment, `python -m build --no-isolation` is acceptable for local sandbox
@@ -212,16 +220,16 @@ verification only after pytest, pyright, ruff, dist filename checks, and
 
 Preferred path: GitHub Actions Trusted Publishing. `.github/workflows/publish.yml`
 builds, checks, runs the publish-readiness gate, and publishes to PyPI when a
-GitHub Release is published. Manual `twine upload` remains the fallback.
+GitHub Release is published. The manual workflow requires an existing tag and its exact 40-hex commit. Both triggers check the tag, source and final artifacts before upload.
 
 Review `git status` first, then:
 
 ```bash
 git add -A
-git commit -m "Prepare source version 0.3.14"
-git tag v0.3.14
+git commit -m "Prepare source version 0.3.15"
+git tag v0.3.15
 git push origin main
-git push origin v0.3.14
+git push origin v0.3.15
 ```
 
 For a future, separately scoped registry publication, create GitHub Release for the intended tag to trigger `.github/workflows/publish.yml`, or
@@ -239,16 +247,16 @@ all agree on the same version.
 After PyPI publication is expected to exist:
 
 ```bash
-python scripts/post_release_verify.py --version 0.3.14 --distribution omega-lock
+python scripts/post_release_verify.py --version 0.3.15 --distribution omega-lock
 python -m pip index versions omega-lock
-python -m pip install --no-cache-dir --upgrade omega-lock==0.3.14
+python -m pip install --no-cache-dir --upgrade omega-lock==0.3.15
 python -c "import omega_lock; print(omega_lock.__version__)"
 ```
 
 For cache-sensitive releases, verify the exact wheel URL exposed by PyPI JSON:
 
 ```bash
-python -c "import json, urllib.request; data=json.load(urllib.request.urlopen('https://pypi.org/pypi/omega-lock/0.3.14/json')); print([u['url'] for u in data['urls'] if u['packagetype']=='bdist_wheel'][0])"
+python -c "import json, urllib.request; data=json.load(urllib.request.urlopen('https://pypi.org/pypi/omega-lock/0.3.15/json')); print([u['url'] for u in data['urls'] if u['packagetype']=='bdist_wheel'][0])"
 python -m pip install --no-cache-dir --force-reinstall "<wheel-url-from-pypi-json>"
 python -c "import omega_lock; print(omega_lock.__version__)"
 ```

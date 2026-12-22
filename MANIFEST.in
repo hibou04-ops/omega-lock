@@ -28,3 +28,10 @@ include README.md README.ko.md README_KR.md EASY_README.md EASY_README_KR.md REL
 global-exclude *.py[cod]
 global-exclude __pycache__
 prune **/__pycache__
+include CHANGELOG.md DOCKING.md LICENSE NOTICE AUTHORS.md
+
+# Source-only documentation and files used by the repository contract tests.
+include action.yml pyrightconfig.json .github/pull_request_template.md
+include .github/ISSUE_TEMPLATE/*.yml .github/workflows/*.yml
+include docs/*.md docs/claims/*.md docs/claims/*.yml docs/claims/*.json
+include docs/releases/*.md docs/demo/*.srt

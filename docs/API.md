@@ -7,7 +7,7 @@ names for backward compatibility — other repositories import them, so they are
 **frozen** and will not be renamed. This page maps the plain-English concepts to
 those exact symbols and lists their real signatures.
 
-All symbols below are importable from the package root unless noted:
+The main entry points are available through these imports.
 
 ```python
 from omega_lock import (
@@ -27,6 +27,7 @@ from omega_lock.simple import gate_scores, GateVerdict, audit
 | Plain name in the README | Frozen API symbol | Where |
 |---|---|---|
 | run the gate | `run_p1` | `omega_lock` |
+| compare the selected row | `selected_comparison_v1` | `omega_lock.selected_comparison` |
 | the gate's config | `P1Config` | `omega_lock` |
 | the gate's result | `P1Result` | `omega_lock` |
 | walk-forward transfer check | `check_kc4` | `omega_lock` |
@@ -58,6 +59,7 @@ def gate_scores(
     train_ids: Sequence[str] | None = None,
     holdout_ids: Sequence[str] | None = None,
     max_degradation_gap: float = 1.0,
+    max_relative_degradation: float = 0.50,
     direction: str = "maximize",
 ) -> GateVerdict
 ```
@@ -84,6 +86,12 @@ limit before holdout inspection; None cannot disable it. The exact rational
 gap is compared against the limit, while the exposed gap is a rounded float.
 An overflow or underflow gap returns None and fails closed. These checks do
 not establish holdout independence, uncertainty coverage or generalization.
+
+For a positive train mean, the default relative limit also caps the
+direction-adjusted drop at 50% of that mean. This comparison uses exact
+fractions of decimal score strings. For a nonpositive baseline, the relative
+ratio is undefined and the absolute bound still applies. Read
+`deployment_authorized` for the decision.
 NaN/Inf return an uncomputable `NON_FINITE_X` / `NON_FINITE_Y` result and fail
 the API gate; the CLI treats nonfinite JSON scores as input errors (exit 2).
 `pearson_min` must be finite within `[-1,1]`; an enabled `trade_ratio_min` must
@@ -163,6 +171,99 @@ def run_p1(
 `train_target` is used for baseline + stress + grid search. When `test_target` is
 provided, the walk-forward transfer gate (`check_kc4`) runs. Returns a `P1Result`
 artifact (the same object `render_html` and the CLI consume).
+
+### `selected_comparison_v1` — read the selected row's test result
+
+```python
+from omega_lock import P1Result
+from omega_lock.selected_comparison import selected_comparison_v1
+
+def compare_result(result: P1Result):
+    view = selected_comparison_v1(vars(result))
+    if view["status"] == "CONDITIONAL":
+        return view["holdout_minus_selected_test"]
+    raise ValueError(f"{view['status']} ({view['reason']})")
+```
+
+The function accepts a plain dictionary from `vars(result)` or decoded
+`P1Result.save` JSON. Use one static maximization run with
+`schema_version="omega-lock.p1-result.v2"` and method `grid` or `zooming_grid`.
+Keep the original fields together.
+
+| Input | How the reader uses it |
+|---|---|
+| `status`, `constraint_policy`, `config_full.constraint_policy`, `search_settings` | Check the source status, matching policies, search method and `walk_forward_top_n`. |
+| `grid_results`, `grid_best` | Validate sequential `idx`, `unlocked` axes, `fitness` and `n_trials`. Match the selected summary against its row. |
+| `walk_forward` | Check `top_n`, the aligned `train_fitnesses`, `test_fitnesses` and `test_n_trials` lists and the training leader's cached `test_best_params`, `test_best_fitness` and `test_best_trades`. |
+| `holdout_result` | Check the selected `params`, `fitness` and `n_trials`. The legacy `fitness_vs_test` compares against the training leader and is ignored here. |
+
+Use built-in integer or finite float scores, nonnegative integer counts and
+indices, and nonempty dictionaries of string keys and scalar coordinates
+(`int`, finite `float`, `bool` or `str`). Coordinate types must agree.
+Copies of one score must also agree in type and value, so `0` in one field and
+`0.0` in another conflict. Different observations can mix types.
+The result is a dictionary with `schema="omega-lock.selected-comparison.v1"`.
+
+- `CONDITIONAL` gives a zero-based `grid_idx`, `train_rank` and `test_index`.
+  Stable descending training order preserves ties and duplicate rows. The
+  difference is `holdout_fitness - test_fitness`. Two integers give an exact
+  integer. Mixed scores use their exact stored values before rounding to float.
+  An exact difference just above the largest finite float can still round to it.
+  `DELTA_OVERFLOW` applies only when the rounded result overflows.
+- `UNMEASURED` covers unsupported reports, a missing selection, test or holdout,
+  and `OUTSIDE_TEST_TOP_N`. In the last case the selected row and holdout are
+  known, but `test_index`, `test_fitness` and the difference are `None`.
+- `INCONSISTENT` covers contradictory data, malformed required records, invalid
+  scores, `DELTA_OVERFLOW` or a conflicting trail. Check `reason`. Every such
+  result has `evidence="NONE"`, leaves all indices, scores and the difference
+  `None`, and omits `source_status`, `constraint_policy`, `selected_params` and
+  `train_fitness`. Only use a numeric difference under `CONDITIONAL`, even when
+  `source_status` is `PASS`.
+
+By default the reader checks internal consistency (`STATIC_REPORT` on success).
+For a second check, wrap all three targets with `AuditingTarget`, sharing one
+list and one `itertools.count()`. Pass `returns=[vars(row) for row in trail]`
+as a keyword. Use contiguous calls starting at zero, round zero, in serial
+baseline/stress → grid → walk-forward → holdout order. The reader checks prefix
+roles and order, then grid and evaluation records, including feasibility-based
+selection. A mismatch blocks `RETURNS_MATCHED` with no fallback. Extra evaluations
+such as a random baseline do not fit this trail layout.
+
+The source `status` must match this grammar exactly, with no repeated name:
+
+```text
+status = "PASS" | "FAIL:" name ("," name)*
+name   = [A-Z][A-Z0-9]*([-_][A-Za-z0-9]+)*
+```
+
+It covers every failure that `run_p1` reports (`KC-1` to `KC-4`, `CONSTRAINTS` and
+`HOLDOUT`), their combinations and later names of the same form. Names are
+case-sensitive and can appear in any order. Empty, padded, repeated or otherwise
+malformed names give `SOURCE_STATUS`. A report without a selection, test or
+holdout is `UNMEASURED` before its status is read.
+
+`run_p1` lists `CONSTRAINTS` exactly when `hard_fail` finds no feasible grid row
+and falls back to the training leader.
+
+- Without `returns`, a `CONSTRAINTS` status under another policy or with any other
+  selected row, even one tied with the leader, gives `CONSTRAINT_STATUS`. When
+  `hard_fail` selected the leader, the reader accepts the status with or without
+  `CONSTRAINTS`, because it takes feasibility only from `returns`.
+- With `returns`, `CONSTRAINTS` must match the recorded feasibility. A mismatch
+  gives `RETURN_STATUS`.
+
+Other names pass through to `source_status` unverified. The reader does not compare
+them with `kc_reports`, thresholds, scores or the holdout mode.
+
+`AuditingTarget` stores each score as a float while the report keeps a target's
+integers. A trail whose grid, test and holdout scores are all floats can therefore
+match reported integers of equal value. If any of those scores is an integer, every
+type must match. A mismatch gives `RETURN_VALUES`.
+
+The reader does no scoring, mutation or authorization. Keep inputs from one
+trusted run. Neither mode verifies origin, splits or evaluator behavior. See the
+[executable example](../examples/selected_comparison_demo.py) (source tree only) and
+[release guide](releases/v0.3.15.md).
 
 ### `P1Config` — gate configuration (selected fields)
 
@@ -257,6 +358,7 @@ def audit_optuna_study(
     thresholds: KCThresholds | None = None,
     top_n: int = 10,
     max_degradation_gap: float = 1.0,
+    max_relative_degradation: float = 0.50,
 ) -> StudyAuditReport
 ```
 
@@ -274,14 +376,15 @@ The report separates completion from approval. No callback preserves legacy
 `passed=True`, KC status SKIP and `holdout_evaluated=False`, but forces
 `deployment_authorized=False`. With a callback, authorization requires PASS,
 a selected eligible candidate, finite top-N mean degradation within the limit,
-and the selected candidate's own degradation within the same limit. A feasible
+and the selected candidate's own degradation within the same limit. Both
+also face the relative bound when their respective train baseline is positive. A feasible
 candidate outside top-N is scored and checked separately.
 
 New serialized fields are `deployment_authorized`, `degradation_gap`,
 `selected_degradation_gap`, `max_degradation_gap`, and `direction`. Directly
 constructed legacy dataclasses default to no deployment authority.
 `gated_best` retained during SKIP is audit context and cannot grant approval.
-Run `python examples/reproduce_optuna_traps.py` for three self-asserting offline
+Run `python examples/reproduce_optuna_traps.py` for four self-asserting offline
 cases (requires the optional Optuna dependency).
 
 ---
@@ -309,7 +412,7 @@ also writes to `path` when given.
 
 ## Stability
 
-These symbols are part of the consumed-surface contract documented in
+For the subset covered by the consumed-surface contract, see
 [`DOCKING.md`](../DOCKING.md). Consumers pinning `omega-lock>=0.3.12,<0.4.0` rely on
-them; they are additive across minor versions and are not renamed or re-defaulted
+those established symbols. The optional comparison lives in its own module. Contract symbols keep their names and defaults
 within the pin window.

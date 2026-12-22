@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.15 - 2026-12-22
+
+- Add the opt-in `omega_lock.selected_comparison.selected_comparison_v1` reader for a single P1 v2 grid result. It locates the selected row's observed test score, reports missing observations and supports serial audit-trail cross-checks. Existing report fields, target calls, selection and gates are unchanged.
+- 단일 P1 v2 결과에서 선택 행의 시험 관측 여부와 홀드아웃 차이를 확인하고 직렬 반환 기록을 대조하는 판독기를 추가합니다. 기존 필드와 평가 호출, 선택 및 최종 판정은 유지합니다.
+- Separate `CONDITIONAL`, `UNMEASURED` and `INCONSISTENT` outcomes. Preserve exact integer deltas and subtract mixed integer/float scores as fractions before rounding once. An unrepresentable float difference returns no delta. Every `INCONSISTENT` result reports `evidence="NONE"` with empty indices and scores.
+- Include an [offline constrained-grid example](examples/selected_comparison_demo.py), [release guide](docs/releases/v0.3.15.md) and the documentation and Action files needed by source distribution checks.
+- 정수와 실수를 섞어 계산할 때도 두 값의 차이를 먼저 구한 뒤 한 번만 반올림합니다. 시험 대상에서 빠진 행과 기록이 모순된 행을 구분하며 두 경우 모두 차이는 비워 둡니다. `INCONSISTENT` 결과는 항상 `evidence`가 `"NONE"`이고 인덱스와 점수도 비어 있습니다.
+- Report `INCONSISTENT` when copies of one score differ in type, such as `0` and `0.0`, or when a supplied trail contradicts the `CONSTRAINTS` entry in the run status. Integer scores that `AuditingTarget` stored as floats still match.
+- 한 점수를 옮겨 적은 필드끼리 `0`과 `0.0`처럼 자료형이 다르거나, 평가 기록의 제약 위반 내역이 실행 상태의 `CONSTRAINTS` 표시와 맞지 않으면 `INCONSISTENT`로 처리합니다. `AuditingTarget`이 정수 점수를 실수로 저장한 기록은 그대로 일치합니다.
+- Report `INCONSISTENT` for a malformed run status, such as an empty, padded or repeated failure name. Without return records, also refuse `CONSTRAINTS` unless `hard_fail` selected the training leader. Every status that `run_p1` writes is still accepted.
+- 실패 이름이 비어 있거나 공백이 섞이거나 중복되는 등 실행 상태의 형식이 잘못되면 `INCONSISTENT`로 처리합니다. 평가 기록이 없을 때는 `hard_fail`에서 훈련 1위를 선택한 경우가 아니면 `CONSTRAINTS`도 인정하지 않습니다. `run_p1`이 기록하는 상태는 모두 그대로 인정합니다.
+- Correct the Action description. It checks correlation and mean degradation across the supplied arrays and does not check the selected candidate separately. Its inputs, outputs and steps are unchanged.
+- Action 설명을 실제 동작에 맞게 고칩니다. 전달한 두 배열의 상관관계와 평균 하락 폭을 검사하며 선택 후보를 따로 검사하지는 않습니다. 입력과 출력, 실행 단계는 그대로입니다.
+
 ## 0.3.14 - 2026-11-06
 
 - Align the packaged description and release surfaces with the reviewed, domain-neutral documentation.

@@ -3,19 +3,21 @@
 #
 # Usage in a workflow:
 #
-#   - uses: hibou04-ops/omega-lock@v0.3.14
+#   - uses: hibou04-ops/omega-lock@v0.3.15
 #     with:
 #       train: train_scores.json       # in-sample scores (JSON array)
 #       holdout: holdout_scores.json   # held-out scores (JSON array, index-aligned)
 #
 # The default version installs this checked-out Action source. An explicitly
-# different version or 'latest' retains the PyPI override. The Action runs the
-# transfer (Pearson) gate to the two score arrays. The gate exits non-zero —
-# failing the job — when the held-out scores do not track the in-sample
-# score association. A failed gate does not establish the cause of disagreement.
+# different version or 'latest' retains the PyPI override. The Action runs
+# `omega-lock gate` on the two score arrays. The gate exits non-zero — failing
+# the job — when their Pearson correlation is too low or cannot be computed, or
+# when the mean score drops beyond the default limits. The arrays do not say
+# which candidate was selected, so that candidate is not checked separately.
+# A failed gate does not establish the cause of disagreement.
 # An optional HTML scorecard is written for the PR.
 name: omega-lock overfit gate
-description: Re-test your optimizer's winning candidate on a held-out slice and fail the build when the score doesn't transfer.
+description: Fail CI when paired train and holdout scores correlate too weakly or the holdout mean drops too far.
 author: hibou04-ops
 branding:
   icon: shield
@@ -44,7 +46,7 @@ inputs:
       The default version installs this Action's source. A different explicit
       version or 'latest' selects the existing PyPI override.
     required: false
-    default: "0.3.14"
+    default: "0.3.15"
   python-version:
     description: Python version to set up.
     required: false
@@ -52,7 +54,7 @@ inputs:
 
 outputs:
   passed:
-    description: "'true' if the transfer gate passed, 'false' otherwise."
+    description: "'true' if the correlation and mean degradation checks passed, 'false' otherwise."
     value: ${{ steps.gate.outputs.passed }}
 
 runs:
@@ -69,7 +71,7 @@ runs:
         INPUT_PACKAGE_VERSION: ${{ inputs.version }}
         ACTION_SOURCE: ${{ github.action_path }}
       run: |
-        if [ "$INPUT_PACKAGE_VERSION" = "0.3.14" ]; then
+        if [ "$INPUT_PACKAGE_VERSION" = "0.3.15" ]; then
           python -m pip install "$ACTION_SOURCE"
         elif [ "$INPUT_PACKAGE_VERSION" = "latest" ]; then
           python -m pip install --upgrade omega-lock

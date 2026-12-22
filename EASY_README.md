@@ -1,94 +1,74 @@
 # omega-lock
 
-[![Source version](https://img.shields.io/badge/version-0.3.14-blue.svg)](https://github.com/hibou04-ops/omega-lock/tree/v0.3.14)
+[Plain English](EASY_README.md) · [쉬운 한국어](EASY_README_KR.md) · [Full guide](README.md) · [한국어](README.ko.md)
 
-**Check tuned scores against declared holdout and constraint gates before release.**
-
+[![Source version](https://img.shields.io/badge/version-0.3.15-blue.svg)](https://github.com/hibou04-ops/omega-lock/tree/v0.3.15)
 [![pip install omega-lock](https://img.shields.io/badge/pip%20install-omega--lock-3775A9.svg)](https://pypi.org/project/omega-lock/)
 
+**You found a setting that scored well. How well did the very same setting do on fresh data?**
+
+Start with the [full guide](README.md) for CI, the Python API and detailed input rules. This page walks through the decision with two small examples.
+
+## v0.3.15 — Compare the setting you can use
+
+Imagine you can afford a tree of depth 2, but depth 4 won the training contest. You need to know how depth 2 performed on the test data. If you tested only the top two depths, you might never have measured it.
+
+From the directory containing `pyproject.toml` in the [0.3.15 source tree](https://github.com/hibou04-ops/omega-lock/tree/v0.3.15), use Python 3.11 or newer in a fresh environment.
+
 ```bash
-python -m pip install "omega-lock @ git+https://github.com/hibou04-ops/omega-lock.git@v0.3.14"
+python -m pip install .
+python examples/selected_comparison_demo.py
 ```
 
-This is the plain-English page. No jargon, no setup, no prior knowledge needed.
-Want the technical version with CI examples, the Optuna bridge, and the full API?
-Read [README.md](README.md).
+```text
+top_n=3 CONDITIONAL delta=7.0 reason=None
+top_n=2 UNMEASURED delta=None reason=OUTSIDE_TEST_TOP_N
+```
 
----
+With three test slots, depth 2 scored −3 on the test and 4 on holdout. Subtracting gives **+7**. With two slots we know the holdout score but lack a test score for depth 2. Leave the difference blank. An observed tie would have a difference of zero.
 
-The source version is 0.3.14; publication is verified per version on PyPI and GitHub, not inferred from this README. Mean and selected-candidate gates now also enforce max_relative_degradation=0.50 with exact decimal comparisons; nonpositive TRAIN baselines retain the absolute bound. See the canonical README for scope.
+The Python reader `selected_comparison_v1` reads one saved grid run and costs no extra evaluations. `CONDITIONAL` means the observations line up if you trust the supplied run. `UNMEASURED` means the comparison is unavailable. `INCONSISTENT` means you should inspect the input or the reported calculation error. None of these changes the run's decision. The [release guide](docs/releases/v0.3.15.md) includes copyable Python examples.
 
 ## v0.3.14 — Documentation and package metadata
 
-This documentation and packaging patch aligns the package description with the reviewed, domain-neutral source documentation. Public APIs, library behavior and frozen audit fixtures are unchanged; the demo display label uses neutral terminology. It adds no new performance or generalization evidence.
+That patch aligned the descriptions and demo labels. You can keep the original reports. Their `fitness_vs_test` field still uses the training leader as its reference.
 
 ## v0.3.13 — Retained feature changes
 
-Separates audit completion from deployment authorization and adds declared mean/selected-candidate degradation bounds. The pure helpers below are retained features.
-
-Retains the pure `omega_lock.holdout_defense` helpers: `compute_deflated_threshold()` applies `base + MDE * sqrt(1 + ln(max(1, trials)))`; `classify_calibration_verdict()` returns `M0_HOLD` for a failed holdout, `ESTABLISHED` only for a passed holdout with `delta > MDE`, and `NOT_ESTABLISHED` otherwise. Existing orchestration APIs are unchanged. These input-based rules do not measure holdout independence, statistical power, or generalization.
+The score checks keep limits on both the number of points lost and the fraction lost. The `holdout_defense` helpers for adjusting a threshold and classifying a result remain available. They evaluate rules you supply.
 
 ## Start here · Standalone use · Integration/Docking
 
-**Omega-Lock** — Quiet precision. AI research guided by evidence.
+For the installed commands alone, pick one source. Verify availability on [PyPI](https://pypi.org/project/omega-lock/0.3.15/) or [GitHub](https://github.com/hibou04-ops/omega-lock/releases/tag/v0.3.15) first. Source metadata does not establish publication. Installation may require internet access. The bundled examples run offline without keys.
 
-Audit numeric candidate scores after tuning. The CLI correlation gate checks index-aligned train/holdout arrays; the library also provides search, constraints and audit trails.
-
-Requires Python 3.11+. Installation needs internet.
+**PyPI**
 
 ```bash
-python -m pip install "omega-lock @ git+https://github.com/hibou04-ops/omega-lock.git@v0.3.14"
-python -c "import json; from pathlib import Path; Path('train.json').write_text(json.dumps([1,2,3,4,5])); Path('holdout.json').write_text(json.dumps([1,2,3,4,5]))"
-omega-lock gate --train train.json --holdout holdout.json --report gate.html
+python -m pip install "omega-lock==0.3.15"
+omega-lock --version
 ```
 
-Synthetic input: PASS and exit 0, Pearson 1.000; gate.html is the scorecard. Reverse the holdout array to exercise FAIL/exit 1. Invalid input exits 2. This checks wiring, not real-world generalization.
+**Tagged source**
 
-No sibling package is needed. omegaprompt requires omega-lock>=0.3.12,<0.4.0 at runtime. antemortem only cites a pinned source revision in CI. Optuna is a native optional bridge: install omega-lock[p2] (Optuna >=3,<5); other optimizers can supply score arrays through an explicit export.
+```bash
+python -m pip install "omega-lock @ git+https://github.com/hibou04-ops/omega-lock.git@v0.3.15"
+```
 
-[Docking contracts and runnable data handoff](https://github.com/hibou04-ops/omega-lock/blob/main/DOCKING.md) · [Full guide](README.md).
-
-0.3.9 adds stable Pearson computation at extreme scales, explicit NaN/Inf rejection, a 64-Future window for optional parallel evaluation, and optional candidate-ID validation in `gate_scores`. Pearson is score linear association, not rank correlation, absolute quality or generalization: `holdout = train - 100` can pass. See [measured changes and limits](docs/UPGRADE_0_3_9.md).
-
+No sibling package is needed. Other tuners can export score lists. The Optuna integration needs the optional `p2` extra. See the [docking guide](https://github.com/hibou04-ops/omega-lock/blob/v0.3.15/DOCKING.md) and [numerical notes](docs/UPGRADE_0_3_9.md).
 
 ## Start with a story
 
-Imagine you are trying to find the best setting for something — maybe a recipe, a
-price, or a knob on a machine. You don't know the right answer, so you do the
-obvious thing: you try a lot of options and keep the one that scored highest.
-
-Say you try 500 different settings on the data you have. One of them comes back
-with a great score. You feel good. You ship it.
-
-Here is the trap. When you try 500 things and keep only the single best one, you
-are not just keeping the most skillful one. You are also keeping the **luckiest**
-one. With 500 tries, some setting was always going to look amazing by pure
-chance — the way someone in a huge crowd always wins the raffle.
-
-And luck does not come back tomorrow.
-
----
+You try several settings. The highest score wins, but the winner may have benefited from the particular examples you chose. Reserve some data before tuning. Score the same settings on that separate data without changing the rules.
 
 ## The one picture that explains everything
 
-Take that winning score and split it into two parts:
-
+```text
+candidate                 A      B      C
+training score            1      2      3
+fresh score            -100    -99    -98
 ```
-the winning score you saw   =   real skill   +   a lucky streak
-```
 
-The real skill is the part that will still be there next week. The lucky streak
-is the part that vanishes the moment you look away. The problem is that the score
-on your screen mixes the two together, and it looks the same either way.
-
-So how do you separate them? You take the winner and you re-test it on **fresh
-data it has never seen before** — data that had no chance to be part of the luck.
-Whatever score survives on the fresh data is the real skill. Whatever evaporated
-was the lucky streak.
-
-That is the entire idea. omega-lock does exactly this, automatically.
-
----
+The order is unchanged. Each score fell by 101 points. Correlation is perfect, yet this fails the default limit of 1.0 point. You need to look at the size of the change too.
 
 ## Watch it happen — 60 seconds, fully offline
 
@@ -96,74 +76,27 @@ That is the entire idea. omega-lock does exactly this, automatically.
 omega-lock demo
 ```
 
-It runs a small, self-contained story. A search picks a setting that looks
-brilliant on its own data. Then omega-lock re-tests that same setting on fresh
-data and shows you what is really there:
-
-```
-the winning setting
-
-   on its own data    5.967     looked like a champion
-   on fresh data      1.527     ▼ -74%   almost all of it was luck
-
-VERDICT: DO NOT SHIP — the win did not hold up on fresh data.
-```
-
-The score dropped by nearly three quarters. That gap was never skill. It was the
-crowd-and-raffle effect, and omega-lock caught it before it could fool you.
-
----
+In this separate synthetic example, the training leader falls from 5.967 to 1.527. The best candidate within the declared limits goes from 5.233 to 5.276. The demo succeeds when it reproduces the expected results, including the failed check. A score drop alone cannot identify its cause.
 
 ## Use it on your own work — one command
 
-When you have your own numbers, give omega-lock two files: the scores your search
-tool found, and the scores of those same settings checked again on fresh data.
+Create `train.json` containing `[1,2,3]` and `holdout.json` containing `[-100,-99,-98]`. Use plain UTF-8 JSON files with finite numbers and no labels. Run this from their directory.
 
 ```bash
-omega-lock gate --train searched.json --holdout fresh.json
+omega-lock gate --train train.json --holdout holdout.json --report gate.html
 ```
 
-It answers with a simple yes or no:
-
-```
-PASS  ->  exit 0    the declared correlation threshold passed
-FAIL  ->  exit 1    the win did not hold up — stop, do not ship
-```
-
-That is it. One command, one clear answer.
-
----
+The example fails with exit 1. Replace the holdout list with `[1,2,3]` and run the same command to see a pass with exit 0. A malformed file or invalid option exits 2. Open `gate.html` to review a completed check.
 
 ## What it actually looks at
 
-omega-lock runs a few plain checks. Any one of them can tell you to stop.
-
-**1. Does the win hold up on fresh data?**
-It compares the same candidates' train and holdout scores with Pearson linear
-correlation. Below-threshold or uncomputable correlation fails the gate. This
-does not establish why the scores differed, rank agreement or absolute quality.
-
-**2. Is this winner even allowed?**
-Sometimes the highest score comes from a setting you can't actually use — too slow,
-too expensive, against the rules. This is an is-this-even-allowed check: you set a
-budget or a speed cap, and omega-lock finds the best winner that obeys it, instead
-of cheering for one you'd have to throw away.
-
-**3. Can you prove later what you decided?**
-The library's optional audit API records evaluated candidates. Its optional hash
-chain can detect changed records; the file is not immutable. The score-array CLI
-prints a verdict and can write HTML, but does not create an evaluation trail.
-
----
+1. **Do the scores move together?** Match each position to the same candidate. You need equal lengths and variation in each list. The default Pearson minimum is 0.3. Empty or constant lists fail.
+2. **How far did the mean fall?** By default, losing more than 1.0 point or more than 50% of a positive training mean fails. For a zero or negative training mean, only the point limit applies to the drop. For losses, use `--direction minimize`. Decide the limits before looking at fresh scores.
+3. **Is the setting allowed?** Use the Python library to declare cost or latency constraints. In grid search, the default only records violations. Use `hard_fail` if a run with no eligible setting must fail. Two score files alone cannot check these rules.
+4. **Can you review the decision?** Keep the original data split, score order, settings and version. The optional Python audit trail records evaluations. An optional hash chain can highlight changes to saved records. The CLI writes a scorecard only when requested.
 
 ## The one thing to remember
 
-Check held-out behavior before relying on a tuned score. A passing correlation
-gate still allows uniformly bad holdout scores: `holdout = train - 100` has
-correlation 1.0. Data separation and absolute quality requirements need their
-own checks.
+A passing group average can hide a weak individual setting. For an Optuna study, check `deployment_authorized`. Without a holdout callback the audit can finish successfully while approval stays false. For a saved grid run, use the comparison to find out whether the setting was tested. Keep missing observations visible.
 
----
-
-**More:** [Full README](README.md) (CI setup, search-tool bridges, the developer API) ·
-[한국어 README](README_KR.md) · [쉬운 한국어 README](EASY_README_KR.md)
+[Full README](README.md) · [한국어 README](README_KR.md) · [쉬운 한국어](EASY_README_KR.md) · [Examples](docs/EXAMPLES_GALLERY.md)

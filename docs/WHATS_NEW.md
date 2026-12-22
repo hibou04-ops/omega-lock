@@ -4,6 +4,14 @@ Per-release highlights, relocated from the README top so the README can lead
 with the value proposition and quickstart. The authoritative history is
 [CHANGELOG.md](../CHANGELOG.md); this page keeps only the short summaries.
 
+## What's new in 0.3.15
+
+A constraint can move the selected candidate below the training leader.
+The [selected-row comparison](releases/v0.3.15.md) finds that candidate's
+own walk-forward observation or reports why a difference is unavailable.
+Try `python examples/selected_comparison_demo.py` from the source root
+after installation to see the effect of testing three rows versus two.
+
 ## What's new in 0.3.4
 
 All additive — no existing public symbol was renamed, moved, or re-defaulted:

@@ -40,7 +40,7 @@ jobs:
       - name: Resolve immutable release source
         id: source
         run: |
-          python - <<'PY'
+          python -I -S - <<'PY'
           # BEGIN RELEASE_INPUT_VALIDATION
           import json
           import os
@@ -70,9 +70,35 @@ jobs:
       - name: Verify version
         run: |
           # version-agnostic: derive from pyproject, assert __init__ + release tag agree
-          PKG_VER=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          PKG_VER=$(python -I -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
           echo "pyproject version: $PKG_VER"
-          grep "\"$PKG_VER\"" src/omega_lock/__init__.py
+          python -I - <<'PY'
+          # BEGIN RELEASE_VERSION_VERIFICATION
+          import ast
+          from pathlib import Path
+          import re
+          import tomllib
+          version = tomllib.loads(Path('pyproject.toml').read_text(encoding='utf-8'))['project']['version']
+          if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
+              raise SystemExit('pyproject version must be X.Y.Z')
+          # Parse the package source without importing it.
+          tree = ast.parse(Path('src/omega_lock/__init__.py').read_bytes())
+          def binds_version(node):
+              if isinstance(node, ast.alias):
+                  # "import a.b" binds a; "import a.b as c" binds only c.
+                  return (node.asname or node.name).partition('.')[0] in ('__version__', '*')
+              if isinstance(node, ast.Name):
+                  return node.id == '__version__' and not isinstance(node.ctx, ast.Load)
+              return '__version__' in (getattr(node, 'name', None), getattr(node, 'rest', None))
+          values = [node.value for node in tree.body if isinstance(node, ast.Assign)
+                    and [ast.unparse(target) for target in node.targets] == ['__version__']]
+          if len(values) != 1 or sum(map(binds_version, ast.walk(tree))) != 1:
+              raise SystemExit('__init__.py must bind __version__ exactly once, as a plain top-level assignment')
+          if not isinstance(values[0], ast.Constant) or values[0].value != version:
+              raise SystemExit('__version__ must be a string literal equal to the pyproject version')
+          print(f'verified __version__: {version}')
+          # END RELEASE_VERSION_VERIFICATION
+          PY
           EXPECTED_COMMIT="$(printf '%s' "$REQUESTED_RELEASE_COMMIT" | tr '[:upper:]' '[:lower:]')"
           [ "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT" ] || { echo 'checkout commit mismatch'; exit 1; }
           [ "$(git rev-parse "refs/tags/$REQUESTED_RELEASE_TAG^{commit}")" = "$EXPECTED_COMMIT" ] || { echo 'tag peel mismatch'; exit 1; }
@@ -95,14 +121,64 @@ jobs:
       - name: Publish readiness gate
         run: python scripts/publish_readiness.py --intended-version "$PKG_VER" --offline
 
+      - name: Verify distribution identity
+        run: |
+          python -I -S - <<'PY'
+          # BEGIN RELEASE_IDENTITY_VERIFICATION
+          from email.parser import BytesHeaderParser
+          import os
+          from pathlib import Path
+          import stat
+          import tarfile
+          import zipfile
+          MAX_METADATA_BYTES = 1024 * 1024
+          version = os.environ['PKG_VER']
+          if os.environ['REQUESTED_RELEASE_TAG'] != 'v' + version:
+              raise SystemExit('tag and package version mismatch')
+          root = f'omega_lock-{version}'
+          wheel = Path('dist') / f'{root}-py3-none-any.whl'
+          sdist = Path('dist') / f'{root}.tar.gz'
+          if not (wheel.is_file() and sdist.is_file()):
+              raise SystemExit('unexpected or missing distribution files')
+          def check_identity(label, path, members, open_member):
+              # Another top-level directory or letter case must not offer a second identity.
+              # Deeper copies, such as the one in src/omega_lock.egg-info, do not identify the archive.
+              filename = path.partition('/')[2].casefold()
+              found = [member for member in members if member[0].partition('/')[2].casefold() == filename]
+              if [name for name, _, _ in found] != [path] or not found[0][1]:
+                  raise SystemExit(f'{label} must contain exactly one regular metadata file: {path!r}')
+              with open_member(found[0][2]) as stream:
+                  data = stream.read(MAX_METADATA_BYTES + 1)
+              if len(data) > MAX_METADATA_BYTES:
+                  raise SystemExit(f'{label} metadata is too large')
+              # Header lookup ignores case. The README after the first blank line is not parsed.
+              headers = BytesHeaderParser().parsebytes(data)
+              if headers.defects:
+                  raise SystemExit(f'{label} metadata headers are malformed')
+              for field, value in (('Name', 'omega-lock'), ('Version', version)):
+                  if headers.get_all(field) != [value]:
+                      raise SystemExit(f'{label} metadata must declare exactly one {field}: {value}')
+          with zipfile.ZipFile(wheel) as archive:
+              members = [(info.filename, stat.S_IFMT(info.external_attr >> 16) in (0, stat.S_IFREG), info)
+                         for info in archive.infolist()]
+              check_identity('wheel', root + '.dist-info/METADATA', members, archive.open)
+          with tarfile.open(sdist, 'r:gz') as archive:
+              members = [(m.name, m.isreg() and not m.issparse(), m) for m in archive.getmembers()]
+              check_identity('sdist', root + '/PKG-INFO', members, archive.extractfile)
+          print(f'verified distribution identity: omega-lock {version}')
+          # END RELEASE_IDENTITY_VERIFICATION
+          PY
+
       - name: Verify final distributions against immutable Git source
         run: |
-          python - <<'PY'
+          python -I -S - <<'PY'
           # BEGIN RELEASE_ARTIFACT_VERIFICATION
           import hashlib
           import json
           import os
           from pathlib import Path
+          import re
+          import stat
           import subprocess
           import tarfile
           import zipfile
@@ -119,37 +195,81 @@ jobs:
               raise SystemExit('tag and package version mismatch')
           if subprocess.run(['git', 'diff', '--quiet', 'HEAD', '--'], check=False).returncode:
               raise SystemExit('tracked release source changed during validation/build')
-          files = git('ls-tree', '-r', '--name-only', commit, '--', 'src/omega_lock').decode('utf-8').splitlines()
-          expected = {p: git('show', f'{commit}:{p}') for p in files if p.endswith('.py')}
-          if not expected:
+          files = git('ls-tree', '-r', '-z', '--name-only', commit, '--', 'src/omega_lock').decode('utf-8')
+          expected = {p: git('show', f'{commit}:{p}') for p in files.split('\0')[:-1]}
+          python_files = sum(p.endswith('.py') for p in expected)
+          if not python_files:
               raise SystemExit('no committed package Python source')
           wheel = Path('dist') / f'omega_lock-{version}-py3-none-any.whl'
           sdist = Path('dist') / f'omega_lock-{version}.tar.gz'
           if set(Path('dist').iterdir()) != {wheel, sdist}:
               raise SystemExit('unexpected or missing distribution files')
+          def parents(path):
+              return [path[:i] for i, char in enumerate(path) if char == '/']
+          def check_archive(label, roots, base, members, read):
+              # Settle every stored path and type from metadata before reading content; nothing is extracted.
+              entries = {}
+              for name, is_file, is_dir, member in members:
+                  parts = name.split('/')
+                  # Some file systems drop trailing dots or normalize Unicode, so allow only plain ASCII names.
+                  if not all(re.fullmatch(r'[\w.-]*[\w-]', part, re.ASCII) for part in parts):
+                      raise SystemExit(f'{label} path spelling is not canonical: {name!a}')
+                  if parts[0] not in roots:
+                      raise SystemExit(f'{label} path is outside the distribution layout: {name!r}')
+                  if name in entries:
+                      raise SystemExit(f'{label} path is duplicated: {name!r}')
+                  # A link anywhere could redirect a checked path, so allow only files and contentless directories.
+                  if not (is_file or is_dir):
+                      raise SystemExit(f'{label} file type is unsupported: {name!r}')
+                  entries[name] = member if is_file else None
+              # Ignore case here so that a respelled module counts as an extra file.
+              python = {name: member for name, member in entries.items()
+                        if name.casefold().startswith(base) and name.casefold().endswith('.py')}
+              sources = {base + p.removeprefix('src/'): data for p, data in expected.items()}
+              if set(python) != {name for name in sources if name.endswith('.py')} or None in python.values():
+                  raise SystemExit(f'{label} Python inventory differs from Git commit')
+              # Every path, including implied parents, needs one spelling and one type on any file system.
+              tree = {}
+              for name in sorted(entries):
+                  for path in (*parents(name), name):
+                      is_dir = path != name or entries[name] is None
+                      known, known_is_dir = tree.setdefault(path.casefold(), (path, is_dir))
+                      if known != path:
+                          raise SystemExit(f'{label} paths differ only by case: {known!r} and {path!r}')
+                      if known_is_dir != is_dir:
+                          raise SystemExit(f'{label} path is both a file and a directory: {path!r}')
+              # The package may hold only the committed files and the directories that lead to them.
+              package = {name for name in entries if name.startswith(base + 'omega_lock/')}
+              package_files = {name for name in package if entries[name] is not None}
+              source_dirs = {parent for name in sources for parent in parents(name)}
+              if package_files != set(sources) or not package - package_files <= source_dirs:
+                  raise SystemExit(f'{label} package inventory differs from Git commit')
+              for name, data in sources.items():
+                  if read(entries[name]) != data:
+                      raise SystemExit(f'{label} source bytes differ: {name}')
+          def wheel_members(archive):
+              for info in archive.infolist():
+                  # zipfile may rewrite a stored name while reading it.
+                  if info.filename != info.orig_filename:
+                      raise SystemExit(f'wheel path spelling is not canonical: {info.orig_filename!r}')
+                  is_dir = info.filename.endswith('/')
+                  file_type = stat.S_IFMT(info.external_attr >> 16)
+                  yield (info.filename.removesuffix('/'), not is_dir and file_type in (0, stat.S_IFREG),
+                         is_dir and file_type in (0, stat.S_IFDIR) and not info.file_size, info)
+          root = f'omega_lock-{version}'
           with zipfile.ZipFile(wheel) as archive:
-              actual = {name for name in archive.namelist() if name.endswith('.py')}
-              if actual != {p.removeprefix('src/') for p in expected}:
-                  raise SystemExit('wheel Python inventory differs from Git commit')
-              for path, data in expected.items():
-                  if archive.read(path.removeprefix('src/')) != data:
-                      raise SystemExit('wheel source bytes differ: ' + path)
-          prefix = f'omega_lock-{version}/'
+              check_archive('wheel', {'omega_lock', root + '.dist-info'}, '', wheel_members(archive), archive.read)
           with tarfile.open(sdist, 'r:gz') as archive:
-              actual = {m.name.removeprefix(prefix): m for m in archive.getmembers()
-                        if m.name.startswith(prefix + 'src/omega_lock/') and m.name.endswith('.py')}
-              if set(actual) != set(expected):
-                  raise SystemExit('sdist Python inventory differs from Git commit')
-              for path, data in expected.items():
-                  member = archive.extractfile(actual[path])
-                  if member is None or member.read() != data:
-                      raise SystemExit('sdist source bytes differ: ' + path)
+              members = [(m.name, m.isreg() and not m.issparse(), m.isdir() and not m.size, m)
+                         for m in archive.getmembers()]
+              check_archive('sdist', {root}, root + '/src/', members, lambda m: archive.extractfile(m).read())
           print(json.dumps({
               'release_tag': tag, 'source_commit': commit,
               'controller_workflow_commit': os.environ['CONTROLLER_WORKFLOW_COMMIT'],
               'controller_workflow_ref': os.environ['CONTROLLER_WORKFLOW_REF'],
               'tag_object': git('rev-parse', 'refs/tags/' + tag).decode().strip(),
-              'verified_python_files': len(expected),
+              'verified_package_files': len(expected),
+              'verified_python_files': python_files,
               'artifact_sha256': {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (wheel, sdist)},
           }, sort_keys=True))
           # END RELEASE_ARTIFACT_VERIFICATION

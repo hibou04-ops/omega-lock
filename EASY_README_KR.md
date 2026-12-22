@@ -1,91 +1,74 @@
 # omega-lock
 
-[![Source version](https://img.shields.io/badge/version-0.3.14-blue.svg)](https://github.com/hibou04-ops/omega-lock/tree/v0.3.14)
+[쉬운 한국어](EASY_README_KR.md) · [Plain English](EASY_README.md) · [한국어 상세 안내](README.ko.md) · [English](README.md)
 
-**튜닝 점수를 공개 전에 선언한 홀드아웃·제약 기준으로 검사합니다.**
-
+[![Source version](https://img.shields.io/badge/version-0.3.15-blue.svg)](https://github.com/hibou04-ops/omega-lock/tree/v0.3.15)
 [![pip install omega-lock](https://img.shields.io/badge/pip%20install-omega--lock-3775A9.svg)](https://pypi.org/project/omega-lock/)
 
+**튜닝할 때 점수가 좋았던 설정을 새 데이터에서도 그대로 써도 될까요?**
+
+여기서는 두 가지 예제로 판단에 필요한 숫자를 읽는 법을 설명합니다. CI 설정과 Python 사용법, 자세한 입력 형식은 [한국어 상세 안내](README.ko.md)에서 볼 수 있습니다.
+
+## v0.3.15 — 실제로 쓸 후보의 점수 비교하기
+
+비용을 생각하면 의사결정나무의 깊이는 2까지만 허용할 수 있는데, 훈련에서는 깊이 4가 1등을 했습니다. 정작 궁금한 건 깊이 2의 시험 점수입니다. 상위 두 개만 시험했다면 깊이 2의 점수가 없을 수도 있습니다.
+
+Python 3.11 이상을 갖춘 새 환경에서 [0.3.15 소스](https://github.com/hibou04-ops/omega-lock/tree/v0.3.15)의 `pyproject.toml`이 있는 디렉터리로 이동해 실행하세요.
+
 ```bash
-python -m pip install "omega-lock @ git+https://github.com/hibou04-ops/omega-lock.git@v0.3.14"
+python -m pip install .
+python examples/selected_comparison_demo.py
 ```
 
-이 페이지는 쉬운 설명 페이지입니다. 전문 용어도, 설정도, 사전 지식도 필요 없습니다.
-CI 예제, 탐색 도구 연결, 전체 API가 담긴 기술 버전을 원하시면
-[README.md](README.md)를 읽어 보세요.
+```text
+top_n=3 CONDITIONAL delta=7.0 reason=None
+top_n=2 UNMEASURED delta=None reason=OUTSIDE_TEST_TOP_N
+```
 
----
+상위 세 개를 시험했을 때 깊이 2의 시험 점수는 −3이고, 마지막까지 따로 남겨 둔 홀드아웃의 점수는 4입니다. 두 값의 차이는 **+7**입니다. 두 개만 시험했을 때는 깊이 2의 홀드아웃 점수만 알 수 있습니다. 이때 차이는 비워 둡니다. 실제로 점수가 같았다면 차이는 0이었을 겁니다.
 
-소스 버전은 0.3.14이며 발행 여부는 버전별 PyPI·GitHub에서 확인하고 이 README로 추정하지 않습니다. 평균·선택 후보 게이트에 정확한 decimal 비교의 max_relative_degradation=0.50을 함께 적용하며 TRAIN 기준값이 0 이하이면 절대 한도를 유지합니다. 상세 범위는 정식 README를 참고합니다.
+Python 함수 `selected_comparison_v1`은 한 번의 격자 탐색 기록을 읽습니다. 평가 함수를 다시 호출하지 않습니다. `CONDITIONAL`은 같은 실행의 기록을 신뢰할 때 두 점수를 비교할 수 있다는 뜻입니다. `UNMEASURED`는 비교할 관측값이 부족하거나 지원하지 않는 결과라는 뜻입니다. `INCONSISTENT`라면 입력 기록이나 계산 오류를 확인하세요. 세 상태 모두 원래 판정을 바꾸지 않습니다. [릴리스 노트](docs/releases/v0.3.15.md)에 실행 가능한 예제가 있습니다.
 
-## v0.3.14 — 문서·패키지 metadata 정리
+## v0.3.14 — 문서·패키지 메타데이터 정리
 
-이 문서·패키징 패치는 패키지 설명을 검토된 도메인 중립 소스 문서와 맞춥니다. 공개 API, 라이브러리 동작과 동결 감사 fixture는 유지하며 데모 표시 문구를 중립적으로 정리합니다. 새로운 성능·일반화 근거를 추가하지 않습니다.
+이 버전에서 정리한 설명과 예제 표기를 유지합니다. 기존 보고서도 그대로 쓸 수 있습니다. `fitness_vs_test` 필드는 계속 훈련 1위의 시험 점수를 기준으로 삼습니다.
 
 ## v0.3.13 — 보존된 기능 변경
 
-감사 완료와 배포 승인을 분리하고, 평균 및 선택 후보의 선언된 점수 하락 한도를 추가합니다. 아래 순수 helper는 유지되는 기존 기능입니다.
-
-순수 함수 모듈 `omega_lock.holdout_defense`를 추가했습니다. `compute_deflated_threshold()`는 `base + MDE * sqrt(1 + ln(max(1, trials)))`를 계산합니다. `classify_calibration_verdict()`는 holdout 실패 시 `M0_HOLD`, 통과하면서 `delta > MDE`일 때만 `ESTABLISHED`, 나머지는 `NOT_ESTABLISHED`를 반환합니다. 기존 orchestration API는 보존했습니다. 입력 기반 규칙이며 holdout 독립성·통계적 검정력·일반화를 측정하지 않습니다.
+점수 검사는 몇 점을 잃었는지와 몇 퍼센트가 떨어졌는지를 함께 살펴봅니다. 직접 정한 규칙에 따라 기준을 조정하고 결과를 분류하는 `holdout_defense` 보조 함수도 계속 사용할 수 있습니다.
 
 ## 시작 · 단독 사용 · 도킹
 
-**Omega-Lock** — Quiet precision. AI research guided by evidence.
+설치형 명령만 필요하다면 아래 두 방법 중 하나를 선택하세요. 소스에 적힌 버전과 실제 배포 상태는 다를 수 있으니 먼저 [PyPI](https://pypi.org/project/omega-lock/0.3.15/) 또는 [GitHub](https://github.com/hibou04-ops/omega-lock/releases/tag/v0.3.15)에서 확인하세요. 설치할 때는 인터넷이 필요할 수 있지만 예제는 설치 후 오프라인에서 키 없이 실행할 수 있습니다.
 
-튜닝 후보의 train/holdout 점수와 선언한 기준을 검사합니다. CLI는 점수 상관 게이트이며, 라이브러리는 탐색·제약·감사 기록도 제공합니다.
-
-Python 3.11 이상에서 실행합니다. 설치에는 인터넷이 필요합니다.
+**PyPI에서 설치**
 
 ```bash
-python -m pip install "omega-lock @ git+https://github.com/hibou04-ops/omega-lock.git@v0.3.14"
-python -c "import json; from pathlib import Path; Path('train.json').write_text(json.dumps([1,2,3,4,5])); Path('holdout.json').write_text(json.dumps([1,2,3,4,5]))"
-omega-lock gate --train train.json --holdout holdout.json --report gate.html
+python -m pip install "omega-lock==0.3.15"
+omega-lock --version
 ```
 
-합성 예제는 PASS/종료 0, 상관 1.000이며 gate.html을 만듭니다. holdout 배열을 뒤집으면 FAIL/1, 입력 오류는 2입니다. 실제 일반화 성능을 증명하지 않습니다. Optuna bridge는 선택 extras [p2]의 >=3,<5 범위입니다.
+**소스 태그로 설치**
 
-0.3.9: 큰 수·작은 수에서도 Pearson을 안정적으로 계산하고 NaN/Inf를 명시적으로 거부합니다. 선택적 병렬 평가의 미소비 Future는 64개로 제한하며 실제 평가 수와 결과 순서를 유지합니다. `gate_scores`의 선택적 `train_ids`/`holdout_ids`로 후보 대응을 검사할 수 있습니다. Pearson은 점수의 선형 상관이며 순위상관·절대 품질·일반화 보장이 아닙니다. `holdout = train - 100`도 통과할 수 있습니다. [변경 근거와 한계](docs/UPGRADE_0_3_9.md)를 확인하세요.
+```bash
+python -m pip install "omega-lock @ git+https://github.com/hibou04-ops/omega-lock.git@v0.3.15"
+```
 
-[실제 연결 방식과 입력·출력](https://github.com/hibou04-ops/omega-lock/blob/main/DOCKING.md) · [전체 안내](README.md). 두 mini 도구의 현재 검증 조합은 omegaprompt 2.1.2이며, 별도 배포 패키지입니다.
-
+다른 프로젝트의 패키지를 함께 설치할 필요는 없습니다. 이미 사용 중인 탐색기에서 점수 목록을 내보내도 됩니다. Optuna 전용 기능을 쓰려면 `p2` 옵션으로 설치하세요. 자세한 내용은 [연동 안내](https://github.com/hibou04-ops/omega-lock/blob/v0.3.15/DOCKING.md)와 [수치 계산 설명](docs/UPGRADE_0_3_9.md)을 참고하세요.
 
 ## 이야기로 시작합니다
 
-무언가의 가장 좋은 설정을 찾으려 한다고 상상해 보세요 — 요리법일 수도, 가격일 수도,
-기계의 손잡이일 수도 있습니다. 정답을 모르니 당연한 일을 합니다: 여러 옵션을 시도해 보고
-가장 높은 점수가 나온 것을 남깁니다.
-
-500개의 서로 다른 설정을 가지고 있는 데이터로 시도했다고 합시다. 그중 하나가 멋진 점수를
-들고 돌아옵니다. 기분이 좋습니다. 그대로 배포합니다.
-
-여기에 함정이 있습니다. 500개를 시도하고 그중 단 하나의 최고만 남기면, 당신은 가장 실력
-있는 것만 남기는 게 아닙니다. 가장 **운 좋은** 것도 함께 남깁니다. 500번을 시도하면 어떤
-설정 하나는 순전히 우연으로 늘 굉장해 보이게 마련입니다 — 거대한 군중 속에서 누군가는
-항상 추첨에 당첨되듯이 말입니다.
-
-그리고 그 운은 내일 다시 오지 않습니다.
-
----
+여러 설정을 시험해 가장 높은 점수를 얻은 설정을 골랐습니다. 마침 그 설정에 유리한 사례가 많아서 점수가 높았을 수도 있습니다. 튜닝하기 전에 데이터를 일부 떼어 두고, 후보와 채점 방법을 그대로 유지한 채 그 데이터에서 다시 평가해 보세요.
 
 ## 모든 것을 설명하는 한 장의 그림
 
-그 우승 점수를 두 부분으로 나눠 봅시다:
-
+```text
+후보                A      B      C
+훈련 점수           1      2      3
+새 데이터 점수   -100    -99    -98
 ```
-당신이 본 우승 점수   =   진짜 실력   +   운 좋은 흐름
-```
 
-진짜 실력은 다음 주에도 그대로 남아 있을 부분입니다. 운 좋은 흐름은 눈을 돌리는 순간
-사라지는 부분입니다. 문제는 화면에 뜬 점수가 이 둘을 섞어 놓았고, 어느 쪽이든 똑같아
-보인다는 데 있습니다.
-
-그렇다면 어떻게 둘을 분리할까요? 우승자를 가져다가 **한 번도 본 적 없는 새로운 데이터**에서
-다시 테스트하는 것입니다 — 운에 끼어들 기회가 전혀 없었던 데이터죠. 새 데이터에서 살아남는
-점수가 진짜 실력입니다. 증발해 버린 것이 운 좋은 흐름이었습니다.
-
-이것이 전부입니다. omega-lock이 바로 이 일을 자동으로 해 줍니다.
-
----
+순위는 같고 상관계수도 1입니다. 하지만 모든 후보가 101점씩 떨어졌습니다. 기본 한도인 1.0점을 넘었으므로 검사에서 탈락합니다. 이처럼 점수가 얼마나 변했는지도 따져야 합니다.
 
 ## 직접 보세요 — 60초, 완전히 오프라인
 
@@ -93,71 +76,27 @@ omega-lock gate --train train.json --holdout holdout.json --report gate.html
 omega-lock demo
 ```
 
-작고 독립적인 이야기를 실행합니다. 탐색이 자기 데이터에서는 훌륭해 보이는 설정을 고릅니다.
-그러면 omega-lock이 그 똑같은 설정을 새 데이터에서 다시 테스트하고, 실제로 무엇이 남아
-있는지 보여 줍니다:
-
-```
-the winning setting
-
-   on its own data    5.967     looked like a champion
-   on fresh data      1.527     ▼ -74%   almost all of it was luck
-
-VERDICT: DO NOT SHIP — the win did not hold up on fresh data.
-```
-
-점수가 거의 4분의 3이나 떨어졌습니다. 그 차이는 애초에 실력이 아니었습니다. 군중과 추첨
-효과였고, omega-lock은 그것이 당신을 속이기 전에 잡아냈습니다.
-
----
+이 별도의 합성 예제에서는 훈련 1위가 5.967에서 1.527로 떨어집니다. 제약을 지킨 후보 중 1위는 5.233에서 5.276으로 바뀝니다. 데모는 예상한 실패까지 재현하면 정상 종료합니다. 실제 점수가 떨어진 원인은 점수만으로 알 수 없습니다.
 
 ## 당신의 작업에 직접 써 보기 — 명령 한 줄
 
-당신만의 숫자가 있을 때, omega-lock에 파일 두 개를 주세요: 당신의 탐색 도구가 찾은 점수,
-그리고 그 똑같은 설정들을 새 데이터에서 다시 확인한 점수입니다.
+`train.json`에 `[1,2,3]`을, `holdout.json`에 `[-100,-99,-98]`을 넣어 보세요. 파일은 UTF-8 JSON 형식으로, 이름표 없이 유한한 숫자만 넣습니다. 두 파일이 있는 디렉터리에서 실행하세요.
 
 ```bash
-omega-lock gate --train searched.json --holdout fresh.json
+omega-lock gate --train train.json --holdout holdout.json --report gate.html
 ```
 
-예 또는 아니오로 간단하게 답합니다:
-
-```
-PASS  ->  exit 0    the declared correlation threshold passed
-FAIL  ->  exit 1    the win did not hold up — stop, do not ship
-```
-
-그게 전부입니다. 명령 하나, 분명한 답 하나.
-
----
+위 예제는 실패하고 종료 코드 1을 돌려줍니다. 홀드아웃만 `[1,2,3]`으로 바꾸고 다시 실행하면 통과하며 종료 코드는 0입니다. 파일 형식이나 명령 옵션이 잘못되면 2입니다. 검사가 끝나면 `gate.html`을 열어 결과를 보세요.
 
 ## 실제로 무엇을 살펴보는가
 
-omega-lock은 몇 가지 단순한 검사를 실행합니다. 그중 어느 하나라도 멈추라고 말할 수 있습니다.
-
-**1. 새 데이터에서도 그 우승이 유지되는가?**
-같은 후보의 train/holdout 점수를 Pearson 선형 상관으로 비교합니다. 기준보다 낮거나
-계산할 수 없으면 게이트가 실패합니다. 결과 차이의 원인, 순위 일치나 절대 품질을 증명하지는 않습니다.
-
-**2. 이 우승자가 애초에 허용되는 것인가?**
-때로는 가장 높은 점수가 실제로는 쓸 수 없는 설정에서 나옵니다 — 너무 느리거나, 너무 비싸거나,
-규칙에 어긋나거나. 이것은 "이게 애초에 허용되나?" 검사입니다: 예산이나 속도 상한을 정하면,
-omega-lock이 버려야 할 우승자를 응원하는 대신 그 규칙을 지키는 최고의 우승자를 찾아 줍니다.
-
-**3. 무엇을 결정했는지 나중에 증명할 수 있는가?**
-라이브러리의 선택적 감사 API는 평가한 후보를 기록하며, 선택적 hash chain으로 기록 변경을
-탐지할 수 있습니다. 파일 자체가 불변인 것은 아닙니다. 점수 배열 CLI는 판정 출력과 HTML만
-제공하며 평가 추적 기록을 만들지 않습니다.
-
----
+1. **점수가 함께 움직이나요?** 두 배열의 같은 위치에 같은 후보가 와야 합니다. 길이가 같고 각 배열 안에서 값이 달라야 합니다. 기본 피어슨 상관계수 하한은 0.3입니다. 빈 배열이나 모든 값이 같은 배열은 통과할 수 없습니다.
+2. **평균이 얼마나 나빠졌나요?** 기본적으로 1.0점 넘게 떨어지거나, 훈련 평균이 양수일 때 50% 넘게 떨어지면 실패합니다. 훈련 평균이 0 이하이면 하락 폭에는 점수 한도만 적용합니다. 손실처럼 작을수록 좋은 지표는 `--direction minimize`로 지정하세요. 한도는 새 점수를 보기 전에 정합니다.
+3. **허용된 설정인가요?** 비용이나 지연 시간 같은 조건은 Python에서 선언합니다. 격자 탐색의 기본 설정은 위반을 기록만 합니다. 가능한 후보가 하나도 없을 때 실행이 실패해야 한다면 `hard_fail`을 쓰세요. 점수 파일 두 개만으로는 이런 조건을 확인할 수 없습니다.
+4. **나중에 판단 근거를 볼 수 있나요?** 데이터 분할, 후보 순서, 설정과 버전을 보관하세요. Python에서 평가 이력을 남기고 해시 체인을 추가해 저장된 기록의 변경 여부를 확인할 수 있습니다. CLI는 요청할 때 HTML 결과표를 만듭니다.
 
 ## 기억할 단 한 가지
 
-튜닝 점수에 의존하기 전에 홀드아웃 동작을 확인하세요. `holdout = train - 100`은 상관 1.0으로
-통과하므로 상관 통과만으로 절대 품질을 보장할 수 없습니다. 데이터 독립성과 절대 품질 기준은
-각각 별도로 확인해야 합니다.
+그룹 평균이 괜찮아도 실제 선택한 후보의 점수가 나쁠 수 있습니다. Optuna에서는 `deployment_authorized`를 확인하세요. 홀드아웃 평가 함수를 생략하면 감사가 정상적으로 끝나도 배포 승인은 거짓입니다. 저장한 격자 탐색 결과라면 선택한 후보가 시험에 포함됐는지 먼저 확인하고, 관측하지 않은 값은 비워 두세요.
 
----
-
-**더 보기:** [Full README](README.md) (CI 설정, 탐색 도구 연결, 개발자 API) ·
-[한국어 README](README_KR.md) · [Easy README](EASY_README.md)
+[한국어 상세 안내](README_KR.md) · [영문 안내](README.md) · [쉬운 영어](EASY_README.md) · [예제 모음](docs/EXAMPLES_GALLERY.md)
